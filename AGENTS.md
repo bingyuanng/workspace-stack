@@ -33,11 +33,6 @@ Each skill owns routing to its relevant child skills; follow those links only
 when they apply to the task. Use other available skills when relevant. Do not
 load every skill for every task.
 
-When the user assigns a task to Kiyo, asks to delegate work, or asks for work
-in an independent or separate agent session, read and apply
-[kiyo](/home/bingyuan/Projects/workspace-stack/skills/kiyo/SKILL.md) to launch a
-subagent. The user does not need to name Kiyo or use a slash command.
-
 ## Research paper explanations
 
 When asked to explain, teach, unpack, or walk through a research paper or a
