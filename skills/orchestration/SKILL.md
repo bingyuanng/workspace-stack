@@ -82,6 +82,14 @@ When all workers share a model, including `parallel-lanes`, pass the resolved
 { directory, runId, recipe: "parallel-lanes", inputs: { request, lanes }, target: workerTarget }
 ```
 
+Before launching T3 parallel lanes, decide which deliverables need files.
+Set `scratchArtifacts: true` on a read-only lane when it needs to hand off
+reports, screenshots, or other artifacts; leave it off when a short reply is
+enough. Give the lane the expected filenames or deliverables in its brief.
+It may write only to its assigned scratch directory, never the project or
+another lane's files. Decide this separately from the worker model and thinking
+level; scratch access doesn't require a different model or role.
+
 For recipes that name models in their jobs, such as `council`, pass the resolved
 targets in a top-level `targets` map keyed by those model IDs. Do not put `target`
 or `targets` inside `inputs`, or attach `model` to individual parallel lanes.

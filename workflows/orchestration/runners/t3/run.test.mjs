@@ -75,6 +75,7 @@ test("lanes isolate writers, keep partial results, and never poll or relaunch si
   ];
   const batch = await start("parallel-lanes", { lanes });
   assert.deepEqual(calls.map((c) => c.isolation), ["worktree", "shared"]);
+  assert.match(calls[1].task, /Read only. Do not edit files\./);
   assert.deepEqual(reads, []);
   assert.deepEqual(await start("parallel-lanes", { lanes }), batch);
   const partial = await resume({ "task-2": { status: "ready", evidence: "schema matches" } });
@@ -84,6 +85,53 @@ test("lanes isolate writers, keep partial results, and never poll or relaunch si
   assert.equal(calls.length, 2);
   assert.deepEqual(await resume(), done);
   assert.deepEqual(reads, ["task-2", "task-1"]);
+});
+
+test("scratch is assigned per lane without changing its role, model, or checkout", async () => {
+  for (const useDefault of [false, true]) {
+    let next = 0;
+    const dirs = ["/tmp/orchestration-lane.aaaaaaaaaa", "/tmp/orchestration-lane.bbbbbbbbbb"];
+    const { start, resume, calls, commands } = fixture({ check: () => ({ exit_code: 0, output: dirs[next++] }) });
+    const target = { ...targets["b/two"], options: { thinking: "medium" } };
+    const lanes = [
+      { name: "report", scratchArtifacts: true, task: "Save report.md" },
+      { name: "screenshots", ...(useDefault ? {} : { scratchArtifacts: true }), task: "Save UI screenshot" },
+      { name: "check", ...(useDefault ? { scratchArtifacts: false } : {}), task: "Return a price" },
+    ].map(lane => ({ ...lane, readOnly: true, check: "Verify sources" }));
+    const batch = await start("parallel-lanes", { lanes }, { target, scratchArtifacts: useDefault });
+    for (const [i, lane] of lanes.entries()) {
+      const call = calls.find(candidate => candidate.title === lane.name);
+      assert.equal(call.role, "review");
+      assert.equal(call.isolation, "shared");
+      assert.deepEqual(call.target, target);
+      assert.deepEqual(dirs.filter(dir => call.task.includes(dir)), i < 2 ? [dirs[i]] : []);
+      if (i < 2) assert.match(call.task, /Treat the project and other lanes as read-only/);
+      else assert.match(call.task, /Read only. Do not edit files\./);
+    }
+    const answer = { status: "ready", evidence: "verified" };
+    const done = await resume(Object.fromEntries(batch.pending.map(({ taskId }) => [taskId, answer])));
+    assert.deepEqual(done.result.lanes.map(lane => lane.artifactPaths), [[dirs[0]], [dirs[1]], []]);
+    assert.equal(commands.length, 2);
+  }
+});
+
+test("scratch options on project-writing lanes or with non-boolean values fail before dispatch", async () => {
+  const { start, calls, commands } = fixture();
+  const reader = { name: "reader", readOnly: true, task: "Research", check: "Verify sources" };
+  const writer = { name: "writer", task: "Implement", check: "Test", scope: "src/" };
+  await assert.rejects(start("parallel-lanes", { lanes: [reader, { ...writer, scratchArtifacts: true }] }), /boolean on a read-only lane/);
+  await assert.rejects(start("parallel-lanes", { lanes: [writer, { ...reader, scratchArtifacts: "yes" }] }), /boolean on a read-only lane/);
+  assert.equal(calls.length, 0);
+  assert.equal(commands.length, 0);
+});
+
+test("failed scratch allocation does not start a delegate with an invalid directory", async () => {
+  const { start, calls } = fixture({ check: () => ({ exit_code: 0, output: "/tmp/not-an-assignment" }) });
+  const lanes = ["one", "two"].map(name => ({ name, readOnly: true, task: "Research", check: "Verify sources" }));
+  const outcome = await start("parallel-lanes", { lanes }, { scratchArtifacts: true });
+  assert.equal(outcome.result.status, "blocked");
+  assert.equal(calls.length, 0);
+  assert.ok(outcome.result.lanes.every(lane => /Could not allocate/.test(lane.evidence)));
 });
 
 test("parallel lanes forward a runtime target and its options to every child", async () => {

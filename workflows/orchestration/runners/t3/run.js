@@ -10,6 +10,12 @@ return (async () => {
   if (!record) {
     if (action !== "start") throw new Error("Unknown runId.");
     if (!recipes.includes(args.recipe)) throw new Error("Unknown recipe.");
+    if (args.scratchArtifacts !== undefined && (args.recipe !== "parallel-lanes" || typeof args.scratchArtifacts !== "boolean")) {
+      throw new Error("scratchArtifacts is a top-level boolean for parallel-lanes.");
+    }
+    if (args.inputs && ["scratchArtifacts", "t3ScratchArtifacts"].some(key => Object.hasOwn(args.inputs, key))) {
+      throw new Error("Set scratchArtifacts on individual lanes or alongside inputs as a default.");
+    }
     if (args.inputs && (Object.hasOwn(args.inputs, "target") || Object.hasOwn(args.inputs, "targets"))) {
       throw new Error("Pass T3 target or targets alongside inputs, not inside inputs.");
     }
@@ -20,9 +26,11 @@ return (async () => {
     if (args.target !== undefined && (!args.target?.providerInstanceId?.trim?.() || !args.target?.model?.trim?.())) {
       throw new Error("T3 target requires a providerInstanceId and model.");
     }
-    record = { recipe: args.recipe, inputs: args.inputs, target: args.target, targets: args.targets ?? {}, steps: {} };
+    record = { recipe: args.recipe, inputs: args.inputs, scratchArtifacts: args.scratchArtifacts === true,
+      target: args.target, targets: args.targets ?? {}, steps: {} };
   } else if (action === "start") {
-    if (args.recipe !== record.recipe || JSON.stringify(args.inputs) !== JSON.stringify(record.inputs)) {
+    if (args.recipe !== record.recipe || JSON.stringify(args.inputs) !== JSON.stringify(record.inputs)
+      || (args.scratchArtifacts === true) !== (record.scratchArtifacts === true)) {
       throw new Error("runId already in use; resume it or choose a new ID.");
     }
     return record.output;
@@ -57,14 +65,18 @@ return (async () => {
     });
   }
 
-  function launchArgs(job) {
+  function launchArgs(job, artifactDir) {
     const role = { worker: "implementation", reviewer: "review", researcher: "research" }[job.agent];
     if (typeof role !== "string") throw new Error(`Unsupported T3 agent: ${job.agent}`);
     const target = job.model ? record.targets[job.model] : record.target;
     if (job.model && (!target?.providerInstanceId || !target.model)) throw new Error(`Missing T3 target for ${job.model}`);
     if (target?.environmentId || target?.projectId) throw new Error("Use local targets in the parent project for this adapter.");
     const rules = ["Do not launch delegates, commit, or publish."];
-    if (role !== "implementation") rules.push("Read only. Do not edit files.");
+    if (job.scratchArtifacts) {
+      rules.push(`Treat the project and other lanes as read-only. Create or edit files only inside your assigned scratch directory: ${artifactDir}. Do not use symlinks or write through them. In your evidence, list the files you produced.`);
+    } else if (role !== "implementation") {
+      rules.push("Read only. Do not edit files.");
+    }
     if (job.worktree) rules.push("Include your absolute worktree path in the result.");
     if (job.outputSchema) rules.push(`Return only one JSON object matching ${JSON.stringify(job.outputSchema)}.`);
     return {
@@ -84,7 +96,7 @@ return (async () => {
     const structuredOutput = job.outputSchema ? parse(output) : undefined;
     const ok = (child.latestTerminalStatus ?? child.status) === "completed"
       && (!job.outputSchema || matches(job.outputSchema, structuredOutput));
-    step.done = { key: job.key, runId: step.taskId, ok, artifactPaths: [],
+    step.done = { key: job.key, runId: step.taskId, ok, artifactPaths: ok && step.artifactDir ? [step.artifactDir] : [],
       output: job.outputSchema ? "" : output, structuredOutput: ok ? structuredOutput : undefined,
       ...(!ok ? { error: "Delegate failed or returned invalid output" } : {}) };
   }
@@ -121,12 +133,21 @@ return (async () => {
 
   async function batch(jobs) {
     const fresh = jobs.filter(({ key }) => !steps[key]);
-    const launches = fresh.map(launchArgs); // Validate the entire batch before launching anything.
-    const pending = await Promise.allSettled(fresh.map(async ({ key }, i) => {
-      const response = await tools.mcp__t3_code__delegate_task(launches[i]);
+    const launches = fresh.map(job => launchArgs(job)); // Validate the entire batch before launching anything.
+    const pending = await Promise.allSettled(fresh.map(async (job, i) => {
+      const { key } = job;
+      let artifactDir;
+      if (job.scratchArtifacts) {
+        const made = await tools.bash({ command: "mktemp -d /tmp/orchestration-lane.XXXXXXXXXX", timeout: null });
+        artifactDir = made.output.trim();
+        if (made.exit_code !== 0 || made.truncated || !/^\/tmp\/orchestration-lane\.[A-Za-z0-9]{10}$/.test(artifactDir)) {
+          throw new Error("Could not allocate a scratch directory for this lane.");
+        }
+      }
+      const response = await tools.mcp__t3_code__delegate_task(artifactDir ? launchArgs(job, artifactDir) : launches[i]);
       const child = response.structuredContent;
       if (response.isError || !child?.taskId) throw new Error(JSON.stringify(response.content ?? "Missing task ID"));
-      return { key, taskId: child.taskId, link: child.link, next: child.next };
+      return { key, taskId: child.taskId, link: child.link, next: child.next, ...(artifactDir ? { artifactDir } : {}) };
     }));
     pending.forEach((entry, i) => {
       const { key } = fresh[i];
@@ -156,7 +177,10 @@ return (async () => {
   }
 
   try {
-    const result = await execute(inputs, {
+    const recipeInputs = recipe === "parallel-lanes"
+      ? { ...inputs, t3ScratchArtifacts: record.scratchArtifacts === true }
+      : inputs;
+    const result = await execute(recipeInputs, {
       run: async (key, job) => (await batch([{ ...job, key }]))[0], all: batch,
     });
     record.output = { result, children: receipts() };
