@@ -11,9 +11,20 @@ return await new Function("tools","args","state",source)(tools,
   {directory, runId, recipe, inputs}, {store, load});
 ```
 
-Use the recipe name without `.js`. For pinned models pass `targets` mapping each
-ID to its exact `{providerInstanceId, model}`. Otherwise inherit the parent
-model. Never substitute models. Use one delegate per independent assignment.
+Use the recipe name without `.js`. Resolve any requested model and options
+against `orchestrator_capabilities` at launch time. For one model across all
+parallel lanes, pass the resolved `target` alongside `inputs`:
+
+```js
+// workerTarget: { providerInstanceId, model, options? } from the current request and catalog.
+{ directory, runId, recipe: "parallel-lanes", inputs: { request, lanes }, target: workerTarget }
+```
+
+For recipes that name models in their jobs (such as council), pass top-level
+`targets` mapping each ID to its resolved target. Do not put `target` or
+`targets` inside `inputs`, or model settings on individual parallel lanes.
+Unpinned jobs inherit the parent model only when no top-level `target` is
+supplied. Never substitute models. Use one delegate per independent assignment.
 
 After completion notifications, repeat the call with
 `{directory, runId, action:"resume", completed:[notifiedTaskId]}` instead.

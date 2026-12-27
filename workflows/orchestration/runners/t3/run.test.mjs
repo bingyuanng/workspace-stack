@@ -86,6 +86,31 @@ test("lanes isolate writers, keep partial results, and never poll or relaunch si
   assert.deepEqual(reads, ["task-2", "task-1"]);
 });
 
+test("parallel lanes forward a runtime target and its options to every child", async () => {
+  const lanes = [
+    { name: "one", readOnly: true, task: "Research one", check: "Verify sources" },
+    { name: "two", readOnly: true, task: "Research two", check: "Verify sources" },
+  ];
+  const { start, calls } = fixture();
+  const target = { ...targets["b/two"], options: { thinking: "medium" } };
+  await start("parallel-lanes", { lanes }, { target });
+  assert.deepEqual(calls.map((call) => call.target), [target, target]);
+});
+
+test("misplaced or invalid T3 model settings fail before launching children", async () => {
+  const lanes = [
+    { name: "one", readOnly: true, task: "Research one", check: "Verify sources" },
+    { name: "two", readOnly: true, task: "Research two", check: "Verify sources" },
+  ];
+  const { start, calls } = fixture();
+  for (const [key, value] of [["targets", targets], ["target", targets["b/two"]]]) {
+    await assert.rejects(start("parallel-lanes", { lanes, [key]: value }), /alongside inputs/);
+  }
+  await assert.rejects(start("parallel-lanes", { lanes: [{ ...lanes[0], model: "b/two" }, lanes[1]] }), /one top-level target/);
+  await assert.rejects(start("parallel-lanes", { lanes }, { target: { model: "two" } }), /requires a providerInstanceId and model/);
+  assert.equal(calls.length, 0);
+});
+
 test("specialists preserve a failed launch and reject invalid reports", async () => {
   const { start, resume } = fixture({ reject: "task-2" });
   const first = await start("specialist-reviewers", { snapshot: "patch 1" });

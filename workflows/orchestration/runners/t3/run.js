@@ -10,6 +10,16 @@ return (async () => {
   if (!record) {
     if (action !== "start") throw new Error("Unknown runId.");
     if (!recipes.includes(args.recipe)) throw new Error("Unknown recipe.");
+    if (args.inputs && (Object.hasOwn(args.inputs, "target") || Object.hasOwn(args.inputs, "targets"))) {
+      throw new Error("Pass T3 target or targets alongside inputs, not inside inputs.");
+    }
+    if (args.recipe === "parallel-lanes" && Array.isArray(args.inputs?.lanes)
+      && args.inputs.lanes.some((lane) => lane && ["model", "target", "targets"].some((key) => Object.hasOwn(lane, key)))) {
+      throw new Error("Parallel lanes do not accept per-lane model settings. Pass one top-level target for all lanes.");
+    }
+    if (args.target !== undefined && (!args.target?.providerInstanceId?.trim?.() || !args.target?.model?.trim?.())) {
+      throw new Error("T3 target requires a providerInstanceId and model.");
+    }
     record = { recipe: args.recipe, inputs: args.inputs, target: args.target, targets: args.targets ?? {}, steps: {} };
   } else if (action === "start") {
     if (args.recipe !== record.recipe || JSON.stringify(args.inputs) !== JSON.stringify(record.inputs)) {

@@ -70,6 +70,25 @@ Codex model inside T3 Code still uses the T3 Code runner.
 | Codex | [Native Codex subagents](../../workflows/orchestration/runners/codex/README.md) |
 | OpenCode | [Native OpenCode child sessions](../../workflows/orchestration/runners/opencode/README.md) |
 
+Treat an explicitly requested worker model or thinking level as a launch
+requirement, not as text for the child brief. Keep it separate from the model
+requested for final synthesis.
+
+On T3 Code, resolve the model and options with `orchestrator_capabilities`.
+When all workers share a model, including `parallel-lanes`, pass the resolved
+`{providerInstanceId, model, options}` as `target` alongside `inputs`:
+
+```js
+{ directory, runId, recipe: "parallel-lanes", inputs: { request, lanes }, target: workerTarget }
+```
+
+For recipes that name models in their jobs, such as `council`, pass the resolved
+targets in a top-level `targets` map keyed by those model IDs. Do not put `target`
+or `targets` inside `inputs`, or attach `model` to individual parallel lanes.
+Check the actual worker models in the launch receipts before reporting which
+models started. If an explicit model or option cannot be resolved, report the
+blocker instead of inheriting the parent's model or substituting another one.
+
 Follow the host's delegation rules and its documented fallback, if any. If
 a required capability is unavailable, explain the blocker instead of switching
 hosts or treating self-review as independent verification. Give each child the inputs it needs;
