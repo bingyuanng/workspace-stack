@@ -40,5 +40,4 @@ For coding tasks, read and apply the `coding` skill from Pi’s available skills
 ## Animation and responsive UI
 
 When working on web animations, transitions, gestures, UI polish, or responsive
-mobile-browser behavior, read and apply the `animation` skill if available.
-Follow its routing to the relevant child skills; do not load the entire collection.
+mobile-browser behavior, read and apply the `animation` skill.

@@ -34,6 +34,64 @@ function runExample(name: string, args: Record<string, unknown>, launch: (key: s
 const request = "  Preserve \"this\" exactly.\r\n{previous}\n最後 🙂\n  ";
 const models = ["provider-a/model-a", "provider-b/model-b", "provider-c/model-c"];
 
+test("the shared Builder–Verifier recipe runs separate fresh Pi agents in order", async () => {
+	const order: string[] = [];
+	const { value } = await runExample("builder-verifier", { request, scope: "Pagination only" }, (key, params) => {
+		order.push(key);
+		assert.equal(params.context, "fresh");
+		assert.ok(String(params.task).includes(request));
+		assert.equal(params.agent, key === "build" ? "worker" : "reviewer");
+		assert.ok(!String(params.task).includes("builder-only evidence"));
+		return { structuredOutput: key === "build"
+			? { status: "implemented", evidence: "builder-only evidence" }
+			: { status: "clear", evidence: "Checked pagination boundaries" } };
+	});
+	assert.deepEqual(order, ["build", "verify"]);
+	assert.deepEqual(value, { status: "clear", phase: "verify", evidence: "Checked pagination boundaries" });
+});
+
+test("Pi Builder–Verifier fails closed and can verify an existing snapshot without a writer", async () => {
+	const built: string[] = [];
+	const { value } = await runExample("builder-verifier", { request, scope: "Pagination only" }, (key) => {
+		built.push(key);
+		return { structuredOutput: { status: "implemented", evidence: " " } };
+	});
+	assert.deepEqual(built, ["build"]);
+	assert.partialDeepStrictEqual(value, { status: "blocked", phase: "build" });
+
+	const existing = await runExample("builder-verifier", { request, snapshot: "commit abc" }, (key, params) => {
+		assert.equal(key, "verify");
+		assert.match(String(params.task), /commit abc/);
+		return { structuredOutput: { status: "fixes-needed", evidence: "Duplicate row at page boundary" } };
+	});
+	assert.partialDeepStrictEqual(existing.value, { status: "fixes-needed", phase: "verify" });
+});
+
+test("parallel lanes isolate writers and require evidence from every lane", async () => {
+	const lanes = [
+		{ name: "client", scope: "ui/", task: "Build", check: "UI tests" },
+		{ name: "docs", readOnly: true, task: "Check docs", check: "Compare schema" },
+	];
+	const { value } = await runExample("parallel-lanes", { request, lanes }, (key, params) => {
+		assert.equal(params.context, "fresh");
+		assert.equal(params.worktree, key === "lane-1");
+		assert.equal(params.agent, key === "lane-1" ? "worker" : "reviewer");
+		return { structuredOutput: { status: "ready", evidence: key === "lane-1" ? "UI tests passed" : "" } };
+	});
+	assert.partialDeepStrictEqual(value, { status: "blocked" });
+});
+
+test("specialist reviewers inspect the same snapshot and preserve actionable findings", async () => {
+	const { value, children } = await runExample("specialist-reviewers", { request, snapshot: "commit abc" }, (key, params) => {
+		assert.equal(params.context, "fresh");
+		assert.equal(params.agent, "reviewer");
+		assert.match(String(params.task), /commit abc/);
+		return { structuredOutput: key === "review-2" ? { status: "fixes-needed", findings: "missing test" } : { status: "clear", findings: "" } };
+	});
+	assert.equal(children.length, 3);
+	assert.partialDeepStrictEqual(value, { status: "fixes-needed" });
+});
+
 test("best of N scores isolated copies against one host evaluator and excludes failed or ineligible attempts", async () => {
 	const { value } = await runExample("best-of-n", { request, command: "score", attempts: 5 }, (key, params) => {
 		assert.equal(params.worktree, true);
