@@ -5,7 +5,7 @@ current request when it overrides a preference; preserve project requirements.
 If instructions genuinely conflict and the choice matters, explain the conflict.
 
 Before every final response, read and apply
-[general-writing](/home/bingyuan/Projects/workspace-stack/skills/general-writing/SKILL.md).
+the `general-writing` skill from Pi’s available skills.
 Perform the writing pass silently unless an audit is requested. Preserve required
 content, code, technical accuracy, citations, and the requested format and voice.
 
@@ -33,22 +33,12 @@ Each skill owns routing to its relevant child skills; follow those links only
 when they apply to the task. Use other available skills when relevant. Do not
 load every skill for every task.
 
-## Research paper explanations
-
-When asked to explain, teach, unpack, or walk through a research paper or a
-section of one, read and apply
-[explain-paper](/home/bingyuan/Projects/workspace-stack/skills/explain-paper/SKILL.md).
-Follow its depth selection and optional subagent workflow; do not delegate every
-explanation automatically.
-
 ## Coding
 
-For coding tasks, read and apply
-[coding](/home/bingyuan/Projects/workspace-stack/skills/coding/SKILL.md).
+For coding tasks, read and apply the `coding` skill from Pi’s available skills.
 
 ## Animation and responsive UI
 
 When working on web animations, transitions, gestures, UI polish, or responsive
-mobile-browser behavior, read and apply
-[animation](/home/bingyuan/Projects/workspace-stack/skills/animation/SKILL.md).
+mobile-browser behavior, read and apply the `animation` skill if available.
 Follow its routing to the relevant child skills; do not load the entire collection.
